@@ -1479,7 +1479,24 @@ fn set_custom_port_count(
     cx.notify();
 }
 
+/// The web backend cannot read system fonts, and text layout panics without any.
+#[cfg(target_family = "wasm")]
+fn load_fonts(cx: &App) {
+    cx.text_system()
+        .add_fonts(vec![
+            include_bytes!("../fonts/IBMPlexSans-Regular.ttf")
+                .as_slice()
+                .into(),
+            include_bytes!("../fonts/IBMPlexSans-SemiBold.ttf")
+                .as_slice()
+                .into(),
+        ])
+        .expect("the bundled fonts load");
+}
+
 fn launch(cx: &mut App) {
+    #[cfg(target_family = "wasm")]
+    load_fonts(cx);
     gpui_node_graph::init(cx);
     gpui_node_graph::set_node_graph_theme(cx, gpui_node_graph::NodeGraphTheme::leptos_demo());
     #[cfg(not(target_arch = "wasm32"))]
@@ -1490,7 +1507,7 @@ fn launch(cx: &mut App) {
     )));
     #[cfg(target_arch = "wasm32")]
     let window_bounds = None;
-    cx.open_window(
+    let window = cx.open_window(
         WindowOptions {
             window_bounds,
             ..Default::default()
@@ -2068,10 +2085,15 @@ fn launch(cx: &mut App) {
             TEST_GRAPH.with(|slot| *slot.borrow_mut() = Some(graph.clone()));
             graph
         },
-    )
-    .unwrap();
-    cx.activate(true);
-    cx.refresh_windows();
+    );
+    cx.spawn(async move |cx| {
+        window.await.expect("the demo window opens");
+        cx.update(|cx| {
+            cx.activate(true);
+            cx.refresh_windows();
+        });
+    })
+    .detach();
 }
 
 #[cfg(not(target_family = "wasm"))]
