@@ -34,7 +34,7 @@ jobs:
       matrix:
         runner:
           - {name: Linux, labels: '["self-hosted","Linux","X64","ram-ge-16g","disk-ge-100g"]'}
-          - {name: macOS, labels: '["self-hosted","macOS","ARM64","site-lucid-lab","ram-ge-24g","disk-ge-100g"]'}
+          - {name: macOS, labels: '["self-hosted","macOS","ARM64","site-lucid-lab","ram-ge-24g"]'}
           - {name: Windows, labels: '["self-hosted","Windows","X64","ram-ge-8g","disk-ge-100g"]'}
     name: ${{ matrix.runner.name }}
     runs-on: ${{ fromJSON(matrix.runner.labels) }}
