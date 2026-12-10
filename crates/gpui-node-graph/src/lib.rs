@@ -4,9 +4,9 @@ use gpui::{
     AnyElement, App, BorderStyle, Bounds, BoxShadow, Context, DispatchPhase, Element, ElementId,
     ElementInputHandler, EntityInputHandler, FocusHandle, FontWeight, Global, GlobalElementId,
     InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PathBuilder, Pixels, Render, ScrollHandle, ScrollWheelEvent, ShapedLine,
-    SharedString, TextAlign, TextRun, UTF16Selection, WeakEntity, Window, canvas, div, point,
-    prelude::*, px, quad, rgb,
+    MouseUpEvent, PathBuilder, Pixels, Render, ScrollEvent, ScrollHandle, ShapedLine, SharedString,
+    TextAlign, TextRun, UTF16Selection, WeakEntity, Window, canvas, div, point, prelude::*, px,
+    quad, rgb,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -840,7 +840,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId>
     pub fn isolated_scroll_control(&self, child: impl IntoElement) -> AnyElement {
         div()
             .child(self.isolated_control(child))
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .into_any_element()
     }
 
@@ -1908,14 +1908,6 @@ impl Element for NodeScaleElement {
     }
 }
 
-impl IntoElement for NodeScaleElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 type BoundsCallback = Box<dyn FnMut(Bounds<Pixels>, &mut App)>;
 
 struct MeasuredElement {
@@ -1983,14 +1975,6 @@ impl Element for MeasuredElement {
         cx: &mut App,
     ) {
         child.paint(window, cx);
-    }
-}
-
-impl IntoElement for MeasuredElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 
@@ -3986,7 +3970,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> NodeG
 
     fn handle_scroll_wheel(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -7985,7 +7969,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
                         let local = this.local_screen(event.position);
                         this.handle_pointer_move(local, &world_move_theme, cx);
                     }))
-                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                         this.handle_scroll_wheel(event, window, cx);
                     }))
                     .on_mouse_down(
@@ -8479,7 +8463,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
                     element.occlude()
                 })
                 .when(theme.editor.overlay_isolated, |element| {
-                    element.on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                    element.on_scroll(|_, _, cx| cx.stop_propagation())
                 })
                 .child(overlay);
             if let Some(measurement_id) = measurement_id {
@@ -8585,7 +8569,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
                 .bg(rgb(menu_style.background.rgb).opacity(menu_style.background.alpha))
                 .text_color(rgb(menu_style.item_color.rgb).opacity(menu_style.item_color.alpha))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                     div()
                         .p(px(menu_style.search_padding))
@@ -9094,7 +9078,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
             MouseButton::Middle,
             cx.listener(|this, _: &MouseUpEvent, _, _| this.cancel_middle_gesture()),
         )
-        .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+        .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
             this.handle_scroll_wheel(event, window, cx);
         }))
     }

@@ -56,8 +56,8 @@ jobs:
       - name: Verify Linux window backends
         if: runner.os == 'Linux'
         run: |
-          cargo tree -e features -i gpui-linux-gpui-unofficial | grep -F 'gpui-linux-gpui-unofficial feature "wayland"'
-          cargo tree -e features -i gpui-linux-gpui-unofficial | grep -F 'gpui-linux-gpui-unofficial feature "x11"'
+          cargo tree -e features -i gpui_platform_linux | grep -F 'gpui_platform_linux feature "wayland"'
+          cargo tree -e features -i gpui_platform_linux | grep -F 'gpui_platform_linux feature "x11"'
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Sustain native GPUI demo under Xvfb
