@@ -420,13 +420,8 @@ for (const [character, code] of [["0", "Digit0"], [".", "Period"], ["7", "Digit7
   await key(character, code, character);
 }
 await key("Enter", "Enter");
-await command("Runtime.evaluate", {
-  expression: `(() => { const input = document.querySelector("input");
-    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-    input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "漢" }));
-    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "漢" }));
-  })()`,
-});
+await command("Input.imeSetComposition", { text: "漢", selectionStart: 1, selectionEnd: 1 });
+await command("Input.insertText", { text: "漢" });
 await waitFor("Factor IME composition", (value) => value.factorText === "0.75漢");
 await key("a", "KeyA", undefined, 2);
 for (const [character, code] of [["0", "Digit0"], [".", "Period"], ["7", "Digit7"], ["5", "Digit5"]]) {

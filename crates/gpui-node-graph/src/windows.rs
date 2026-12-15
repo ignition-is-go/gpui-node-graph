@@ -1,4 +1,4 @@
-use gpui::{App, Entity, Render, Window, WindowHandle, WindowOptions};
+use gpui::{App, Entity, Render, Task, Window, WindowHandle, WindowOptions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowCapabilities {
@@ -30,17 +30,21 @@ impl PlatformWindowService {
         &self,
         cx: &mut App,
         options: WindowOptions,
-        build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-    ) -> Result<WindowHandle<V>, DetachedWindowError> {
+        build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> Task<Result<WindowHandle<V>, DetachedWindowError>> {
         #[cfg(target_family = "wasm")]
         {
             let _ = (cx, options, build);
-            Err(DetachedWindowError::UnavailableInBrowser)
+            Task::ready(Err(DetachedWindowError::UnavailableInBrowser))
         }
         #[cfg(not(target_family = "wasm"))]
         {
-            cx.open_window(options, build)
-                .map_err(|e| DetachedWindowError::Platform(e.to_string()))
+            let window = cx.open_window(options, build);
+            cx.foreground_executor().spawn(async move {
+                window
+                    .await
+                    .map_err(|e| DetachedWindowError::Platform(e.to_string()))
+            })
         }
     }
 }

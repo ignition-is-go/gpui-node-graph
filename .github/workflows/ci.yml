@@ -30,10 +30,11 @@ jobs:
 
   test:
     strategy:
+      fail-fast: false
       matrix:
         runner:
           - {name: Linux, labels: '["self-hosted","Linux","X64","ram-ge-16g","disk-ge-100g"]'}
-          - {name: macOS, labels: '["self-hosted","macOS","ARM64","site-lucid-lab","ram-ge-24g","disk-ge-100g"]'}
+          - {name: macOS, labels: '["self-hosted","macOS","ARM64","site-lucid-lab","ram-ge-24g"]'}
           - {name: Windows, labels: '["self-hosted","Windows","X64","ram-ge-8g","disk-ge-100g"]'}
     name: ${{ matrix.runner.name }}
     runs-on: ${{ fromJSON(matrix.runner.labels) }}
@@ -48,6 +49,12 @@ jobs:
           compiler-cache-bucket: ${{ secrets.CI_CACHE_BUCKET }}
           compiler-cache-access-key: ${{ secrets.CI_CACHE_ACCESS_KEY }}
           compiler-cache-secret-key: ${{ secrets.CI_CACHE_SECRET_KEY }}
+      # GPUI's rustc command exceeds the Windows length limit. Cargo retries with
+      # an argument file, but sccache fails to spawn rustc with the full command.
+      - name: Disable sccache on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: Add-Content -Path $env:GITHUB_ENV -Value "RUSTC_WRAPPER="
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources && sudo apt-get update && sudo apt-get install -y build-essential pkg-config fonts-dejavu-core libxkbcommon-x11-dev libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev xvfb mesa-vulkan-drivers
@@ -56,8 +63,8 @@ jobs:
       - name: Verify Linux window backends
         if: runner.os == 'Linux'
         run: |
-          cargo tree -e features -i gpui-linux-gpui-unofficial | grep -F 'gpui-linux-gpui-unofficial feature "wayland"'
-          cargo tree -e features -i gpui-linux-gpui-unofficial | grep -F 'gpui-linux-gpui-unofficial feature "x11"'
+          cargo tree -e features -i gpui_platform_linux | grep -F 'gpui_platform_linux feature "wayland"'
+          cargo tree -e features -i gpui_platform_linux | grep -F 'gpui_platform_linux feature "x11"'
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Sustain native GPUI demo under Xvfb
