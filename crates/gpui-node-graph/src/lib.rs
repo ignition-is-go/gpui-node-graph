@@ -1475,13 +1475,56 @@ impl GroupControl {
         }
     }
 
-    const fn glyph(self) -> &'static str {
+    /// The symbol as text, only for symbols that common UI fonts carry.
+    ///
+    /// The Arrange (✦) and Select all (▣) symbols are missing from common UI
+    /// fonts, and the web backend has no system fonts to fall back to, so as
+    /// text they draw as missing-glyph boxes in browsers.
+    /// [`paint_group_control_icon`] draws them instead.
+    const fn glyph(self) -> Option<&'static str> {
         match self {
-            Self::Arrange => "✦",
-            Self::SelectAll => "▣",
-            Self::Ungroup => "×",
-            Self::Color => "",
+            Self::Ungroup => Some("×"),
+            Self::Arrange | Self::SelectAll | Self::Color => None,
         }
+    }
+}
+
+/// Draws a group control's symbol as vector shapes centred in `bounds`.
+fn paint_group_control_icon(
+    kind: GroupControl,
+    bounds: Bounds<Pixels>,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
+    // Whole-pixel centre and even sizes keep the square's 1px edges sharp.
+    let center = point(bounds.center().x.round(), bounds.center().y.round());
+    match kind {
+        GroupControl::Arrange => {
+            // ✦: four long points on the axes, pinched waist on the diagonals.
+            let star: Vec<_> = (0..8)
+                .map(|index| {
+                    let radius = if index % 2 == 0 { 4.5 } else { 2.0 };
+                    let angle = index as f32 * std::f32::consts::FRAC_PI_4;
+                    point(
+                        center.x + px(radius * angle.sin()),
+                        center.y - px(radius * angle.cos()),
+                    )
+                })
+                .collect();
+            let mut path = PathBuilder::fill();
+            path.add_polygon(&star, true);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        }
+        GroupControl::SelectAll => {
+            // ▣: an outlined square around a filled one.
+            let outer = Bounds::centered_at(center, gpui::size(px(8.0), px(8.0)));
+            window.paint_quad(gpui::outline(outer, color, BorderStyle::Solid));
+            let inner = Bounds::centered_at(center, gpui::size(px(4.0), px(4.0)));
+            window.paint_quad(gpui::fill(inner, color));
+        }
+        GroupControl::Ungroup | GroupControl::Color => {}
     }
 }
 
@@ -6810,18 +6853,30 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
 
         for (origin, width, height, group, color) in group_controls {
             let control = |kind: GroupControl| {
-                div()
+                let color = rgb(0xffffff).opacity(0.42);
+                let control = div()
                     .id(format!("node-group-control:{}:{}", group.id, kind.id()))
                     .size(px(18.0))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(3.0))
-                    .text_color(rgb(0xffffff).opacity(0.42))
+                    .text_color(color)
                     .text_size(px(12.0))
                     .cursor_pointer()
-                    .aria_label(kind.label())
-                    .child(kind.glyph())
+                    .aria_label(kind.label());
+                match kind.glyph() {
+                    Some(glyph) => control.child(glyph),
+                    None => control.child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, (), window, _| {
+                                paint_group_control_icon(kind, bounds, color.into(), window);
+                            },
+                        )
+                        .size_full(),
+                    ),
+                }
             };
             let arrange_group_id = group.id.clone();
             let select_group_id = group.id.clone();
