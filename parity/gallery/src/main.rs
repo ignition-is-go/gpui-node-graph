@@ -4,6 +4,7 @@
 
 use std::{cell::RefCell, collections::BTreeMap};
 
+use gpui::TaskExt;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Element, ElementId, FontWeight, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, SharedString, Styled, Window,
@@ -88,13 +89,6 @@ impl Element for Probe {
         cx: &mut App,
     ) {
         child.paint(window, cx);
-    }
-}
-
-impl IntoElement for Probe {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
     }
 }
 
@@ -349,7 +343,7 @@ fn launch(cx: &mut App) {
             }
         })
     })
-    .expect("parity window opens");
+    .detach_and_log_err(cx);
 }
 
 #[cfg(target_family = "wasm")]
