@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Context, DispatchPhase, Element,
     ElementId, ElementInputHandler, EntityInputHandler, FocusHandle, FontWeight, Global,
     GlobalElementId, InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Render, ScrollHandle, ScrollWheelEvent,
+    MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Render, ScrollEvent, ScrollHandle,
     ShapedLine, SharedString, TextAlign, TextRun, UTF16Selection, WeakEntity, Window, canvas, div,
     point, prelude::*, px, quad, rgb,
 };
@@ -852,7 +852,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId>
     pub fn isolated_scroll_control(&self, child: impl IntoElement) -> AnyElement {
         div()
             .child(self.isolated_control(child))
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .into_any_element()
     }
 
@@ -1495,13 +1495,56 @@ impl GroupControl {
         }
     }
 
-    const fn glyph(self) -> &'static str {
+    /// The symbol as text, only for symbols that common UI fonts carry.
+    ///
+    /// The Arrange (✦) and Select all (▣) symbols are missing from common UI
+    /// fonts, and the web backend has no system fonts to fall back to, so as
+    /// text they draw as missing-glyph boxes in browsers.
+    /// [`paint_group_control_icon`] draws them instead.
+    const fn glyph(self) -> Option<&'static str> {
         match self {
-            Self::Arrange => "✦",
-            Self::SelectAll => "▣",
-            Self::Ungroup => "×",
-            Self::Color => "",
+            Self::Ungroup => Some("×"),
+            Self::Arrange | Self::SelectAll | Self::Color => None,
         }
+    }
+}
+
+/// Draws a group control's symbol as vector shapes centred in `bounds`.
+fn paint_group_control_icon(
+    kind: GroupControl,
+    bounds: Bounds<Pixels>,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
+    // Whole-pixel centre and even sizes keep the square's 1px edges sharp.
+    let center = point(bounds.center().x.round(), bounds.center().y.round());
+    match kind {
+        GroupControl::Arrange => {
+            // ✦: four long points on the axes, pinched waist on the diagonals.
+            let star: Vec<_> = (0..8)
+                .map(|index| {
+                    let radius = if index % 2 == 0 { 4.5 } else { 2.0 };
+                    let angle = index as f32 * std::f32::consts::FRAC_PI_4;
+                    point(
+                        center.x + px(radius * angle.sin()),
+                        center.y - px(radius * angle.cos()),
+                    )
+                })
+                .collect();
+            let mut path = PathBuilder::fill();
+            path.add_polygon(&star, true);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        }
+        GroupControl::SelectAll => {
+            // ▣: an outlined square around a filled one.
+            let outer = Bounds::centered_at(center, gpui::size(px(8.0), px(8.0)));
+            window.paint_quad(gpui::outline(outer, color, BorderStyle::Solid));
+            let inner = Bounds::centered_at(center, gpui::size(px(4.0), px(4.0)));
+            window.paint_quad(gpui::fill(inner, color));
+        }
+        GroupControl::Ungroup | GroupControl::Color => {}
     }
 }
 
@@ -1968,14 +2011,6 @@ impl Element for NodeScaleElement {
     }
 }
 
-impl IntoElement for NodeScaleElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 /// A field row's label as one measured leaf: what a `min_w` div around a text
 /// child lays out and paints, without the div's layout node and style pass.
 /// The text style is resolved when layout is requested, inside the card's
@@ -2100,14 +2135,6 @@ impl Element for FieldLabel {
     }
 }
 
-impl IntoElement for FieldLabel {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 type BoundsCallback = Box<dyn FnMut(Bounds<Pixels>, &mut App)>;
 
 struct MeasuredElement {
@@ -2175,14 +2202,6 @@ impl Element for MeasuredElement {
         cx: &mut App,
     ) {
         child.paint(window, cx);
-    }
-}
-
-impl IntoElement for MeasuredElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 
@@ -2750,19 +2769,6 @@ struct CardChrome {
 }
 
 impl CardChrome {
-    /// How far past the card edge anything here paints.
-    fn reach(&self) -> Pixels {
-        self.glow
-            .iter()
-            .map(|shadow| {
-                shadow.offset.x.abs().max(shadow.offset.y.abs())
-                    + shadow.blur_radius * 2.0
-                    + shadow.spread_radius
-            })
-            .chain(self.rings.iter().map(|ring| ring.width))
-            .fold(px(0.0), Pixels::max)
-    }
-
     fn paint_glow(&self, card: Bounds<Pixels>, window: &mut Window) {
         let glow: Vec<_> = self
             .glow
@@ -2868,18 +2874,10 @@ impl Element for CardElement {
             self.chrome.paint_rings(bounds, window);
         };
         if self.layer {
-            window.paint_layer(bounds.dilate(self.chrome.reach()), draw);
+            window.paint_layer(draw);
         } else {
             draw(window);
         }
-    }
-}
-
-impl IntoElement for CardElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 
@@ -4861,7 +4859,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> NodeG
 
     fn handle_scroll_wheel(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -7887,18 +7885,30 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
 
         for (origin, width, height, group, color) in group_controls {
             let control = |kind: GroupControl| {
-                div()
+                let color = rgb(0xffffff).opacity(0.42);
+                let control = div()
                     .id(format!("node-group-control:{}:{}", group.id, kind.id()))
                     .size(px(18.0))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(3.0))
-                    .text_color(rgb(0xffffff).opacity(0.42))
+                    .text_color(color)
                     .text_size(px(12.0))
                     .cursor_pointer()
-                    .aria_label(kind.label())
-                    .child(kind.glyph())
+                    .aria_label(kind.label());
+                match kind.glyph() {
+                    Some(glyph) => control.child(glyph),
+                    None => control.child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, (), window, _| {
+                                paint_group_control_icon(kind, bounds, color.into(), window);
+                            },
+                        )
+                        .size_full(),
+                    ),
+                }
             };
             let arrange_group_id = group.id.clone();
             let select_group_id = group.id.clone();
@@ -9127,7 +9137,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
                         let local = this.local_screen(event.position);
                         this.handle_pointer_move(local, &world_move_theme, cx);
                     }))
-                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                         this.handle_scroll_wheel(event, window, cx);
                     }))
                     .on_mouse_down(
@@ -9621,7 +9631,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
                     element.occlude()
                 })
                 .when(theme.editor.overlay_isolated, |element| {
-                    element.on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                    element.on_scroll(|_, _, cx| cx.stop_propagation())
                 })
                 .child(overlay);
             if let Some(measurement_id) = measurement_id {
@@ -9727,7 +9737,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
                 .bg(rgb(menu_style.background.rgb).opacity(menu_style.background.alpha))
                 .text_color(rgb(menu_style.item_color.rgb).opacity(menu_style.item_color.alpha))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                     div()
                         .p(px(menu_style.search_padding))
@@ -10236,7 +10246,7 @@ impl<T: PortType, N: core::NodeId, P: core::PortId, C: core::ConnectionId> Rende
             MouseButton::Middle,
             cx.listener(|this, _: &MouseUpEvent, _, _| this.cancel_middle_gesture()),
         )
-        .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+        .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
             this.handle_scroll_wheel(event, window, cx);
         }))
     }
@@ -11848,7 +11858,7 @@ mod tests {
         let (editor, cx) =
             cx.add_window_view(move |_, _| NodeGraph::new_for_test(interactive_graph()));
         cx.run_until_parked();
-        let wheel = |y: f32| gpui::ScrollWheelEvent {
+        let wheel = |y: f32| gpui::ScrollEvent {
             position: point(px(300.0), px(200.0)),
             delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(y))),
             ..Default::default()

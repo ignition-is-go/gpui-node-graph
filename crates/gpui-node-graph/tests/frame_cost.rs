@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, VisualTestContext, point, px};
+use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, VisualTestContext, point, px};
 use gpui::{ParentElement, Styled, div};
 use gpui_node_graph::{NodeBody, NodeBodyContext, NodeGraph, NodeGraphTheme, core::*, graph_px};
 
@@ -276,7 +276,7 @@ fn measure_interactions(cx: &mut gpui::TestAppContext, body: Body) {
         .map(|frame| {
             let direction = if (frame / 10) % 2 == 0 { 40.0 } else { -40.0 };
             timed_frame(cx, |cx| {
-                cx.simulate_event(ScrollWheelEvent {
+                cx.simulate_event(ScrollEvent {
                     position: point(px(400.0), px(300.0)),
                     delta: ScrollDelta::Pixels(point(px(0.0), px(direction))),
                     ..Default::default()

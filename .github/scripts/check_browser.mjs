@@ -317,11 +317,53 @@ async function waitFor(label, predicate) {
 }
 
 const baseline = await graphState();
+const baselineShot = await shot();
 if (initialScreenshot) {
-  fs.writeFileSync(initialScreenshot, Buffer.from(await shot(), "base64"));
+  fs.writeFileSync(initialScreenshot, Buffer.from(baselineShot, "base64"));
 }
 if (baseline.sourceWidth < 100) {
   throw new Error(`node width collapsed before interaction trace: ${JSON.stringify(baseline)}`);
+}
+// The browser backend has no system fonts to fall back to. A group header
+// symbol missing from the app's fonts draws as the font's missing-glyph box,
+// which looks the same in every control. Each icon is an 18px square at the
+// demo group's top-right corner; read back which of its pixels carry ink.
+const groupIcons = { arrange: [483, 14], selectAll: [504, 14] };
+const groupIconInk = (await command("Runtime.evaluate", {
+  expression: `(async (png, boxes) => {
+    const image = await createImageBitmap(
+      await (await fetch("data:image/png;base64," + png)).blob());
+    const scale = image.width / innerWidth;
+    const size = Math.round(18 * scale);
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return Object.fromEntries(Object.entries(boxes).map(([name, [x, y]]) => {
+      const { data } = context.getImageData(
+        Math.round(x * scale), Math.round(y * scale), size, size);
+      const luminance = [];
+      for (let offset = 0; offset < data.length; offset += 4)
+        luminance.push(0.2126 * data[offset] + 0.7152 * data[offset + 1]
+          + 0.0722 * data[offset + 2]);
+      const background = [...luminance].sort((a, b) => a - b)[luminance.length >> 1];
+      return [name, luminance.map((value) => (value - background > 32 ? 1 : 0))];
+    }));
+  })(${JSON.stringify(baselineShot)}, ${JSON.stringify(
+    Object.fromEntries(Object.entries(groupIcons).map(([name, [dx, dy]]) =>
+      [name, [left + dx, top + dy]])),
+  )})`,
+  awaitPromise: true,
+  returnByValue: true,
+})).result.value;
+{
+  const { arrange, selectAll } = groupIconInk;
+  const inked = (mask) => mask.filter(Boolean).length;
+  const differing = arrange.filter((bit, index) => bit !== selectAll[index]).length;
+  if (inked(arrange) < 6 || inked(selectAll) < 6
+      || differing < (inked(arrange) + inked(selectAll)) / 4) {
+    throw new Error(`group header Arrange and Select all icons are blank or identical: ${
+      JSON.stringify({ arrange: inked(arrange), selectAll: inked(selectAll), differing })}`);
+  }
 }
 await move(left + 195, top + 95);
 await waitFor("anchor tooltip", (value) => value.anchorTooltip);
@@ -420,13 +462,8 @@ for (const [character, code] of [["0", "Digit0"], [".", "Period"], ["7", "Digit7
   await key(character, code, character);
 }
 await key("Enter", "Enter");
-await command("Runtime.evaluate", {
-  expression: `(() => { const input = document.querySelector("input");
-    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-    input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "漢" }));
-    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "漢" }));
-  })()`,
-});
+await command("Input.imeSetComposition", { text: "漢", selectionStart: 1, selectionEnd: 1 });
+await command("Input.insertText", { text: "漢" });
 await waitFor("Factor IME composition", (value) => value.factorText === "0.75漢");
 await key("a", "KeyA", undefined, 2);
 for (const [character, code] of [["0", "Digit0"], [".", "Period"], ["7", "Digit7"], ["5", "Digit5"]]) {
